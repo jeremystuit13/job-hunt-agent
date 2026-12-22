@@ -6,7 +6,9 @@
   "description": "Automated internship and part-time job search: multi-source discovery, explainable ranking, a live job board, and résumé tailoring with a provenance guardrail.",
   "author": "Jeremy Stuit",
   "license": "MIT",
-  "engines": { "node": ">=22.5" },
+  "engines": {
+    "node": ">=22.5"
+  },
   "scripts": {
     "sweep": "node scripts/sweep.mjs",
     "score": "node scripts/score.mjs",
@@ -16,5 +18,8 @@
     "verify:boards": "node scripts/verify-boards.mjs",
     "test": "node --test test/*.test.mjs"
   },
-  "dependencies": { "yaml": "^2.6.1" }
+  "dependencies": {
+    "undici": "^6.21.2",
+    "yaml": "^2.6.1"
+  }
 }

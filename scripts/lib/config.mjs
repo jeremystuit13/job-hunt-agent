@@ -9,6 +9,8 @@ import { ROOT } from './db.mjs';
 const warned = new Set();
 
 export function configPath(rel) {
+  // JOBHUNT_MASTER overrides the résumé library path (tests use a fixture, never the real file).
+  if (rel === 'resume/master.yaml' && process.env.JOBHUNT_MASTER) return process.env.JOBHUNT_MASTER;
   const real = join(ROOT, rel);
   if (existsSync(real)) return real;
   const example = join(ROOT, rel.replace(/\.yaml$/, '.example.yaml'));

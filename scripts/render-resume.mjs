@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Builds a tailored application package for ONE job: resume.pdf, trace.json,
 // cover.md, cover.pdf (only when complete), answers.md, answers.json, apply.url — written to
-// applications/<job-id>/.
+// applications/<job-id>/. With --base, builds the job-less base résumé (resume files only).
 //
 // Selection, never invention: every rendered résumé line is chosen from
 // resume/master.yaml and must carry that bullet's id in trace.json. The build
@@ -9,6 +9,7 @@
 // that's the mechanism, not a promise, per the plan's résumé pipeline section.
 //
 // Usage: node scripts/render-resume.mjs <job-id> [--test-guardrail]
+//        node scripts/render-resume.mjs --base [--out <dir>]
 
 import { readFileSync, writeFileSync, mkdirSync, existsSync, mkdtempSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
@@ -17,13 +18,18 @@ import { execFileSync } from 'node:child_process';
 import { open, ROOT } from './lib/db.mjs';
 import { loadMaster, loadProfileConfig } from './lib/config.mjs';
 
-const jobId = process.argv[2];
-const testGuardrail = process.argv.includes('--test-guardrail');
-if (!jobId) { console.error('usage: render-resume.mjs <job-id>'); process.exit(1); }
+const argv = process.argv.slice(2);
+const BASE = argv.includes('--base');
+const outArg = argv.includes('--out') ? argv[argv.indexOf('--out') + 1] : null;
+const jobId = BASE ? 'base' : argv.find(a => !a.startsWith('--'));
+const testGuardrail = argv.includes('--test-guardrail');
+if (!jobId) { console.error('usage: render-resume.mjs <job-id> | --base [--out <dir>]'); process.exit(1); }
 
 const master = loadMaster();
-const db = open();
-const job = db.prepare('SELECT * FROM jobs WHERE id = ?').get(jobId);
+// The base résumé has no job: it is the default internship-track résumé the tool tailors from.
+const job = BASE
+  ? { id: 'base', track: 'internship', category: 'Software', title: null, company: null, description: null, url: null }
+  : open().prepare('SELECT * FROM jobs WHERE id = ?').get(jobId);
 if (!job) { console.error(`no job with id ${jobId} in data/jobs.db`); process.exit(1); }
 
 // ── Collect every legitimate bullet id, so the guardrail has something real to check against ──
@@ -74,6 +80,23 @@ function findById(id) {
 }
 function esc(s) { return String(s ?? '').replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c])); }
 
+// ── Built before listed ───────────────────────────────────────────────────────────
+// A project's bullets may render only if the project is shipped, or honestly in progress, AND has
+// a public repo a screener can open. Anything else (an idea, retired, no repo) fails the build
+// before a file is written — same mechanism as the bullet-id guardrail.
+const LISTABLE = new Set(['shipped', 'in_progress']);
+const PROJECT_OF = new Map();
+for (const p of master.projects ?? []) for (const b of p.bullets ?? []) PROJECT_OF.set(b.id, p);
+function assertListable(p) {
+  if (!LISTABLE.has(p.status)) throw new Error(`project ${p.id} is ${p.status ?? 'missing a status'} — not shipped, so it can't go on a résumé`);
+  if (!p.repo_url) throw new Error(`project ${p.id} has no repo_url — a listed project needs a public repo`);
+}
+const SHORT = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+const shortMonthYear = ym => { const m = String(ym ?? '').match(/^(\d{4})-(\d{2})/); return m ? `${SHORT[+m[2] - 1]} ${m[1]}` : ''; };
+// Dates come from the project record, not from a layout string, so an in-progress project can't be
+// shown with a finished-looking range.
+const projectDates = p => `${shortMonthYear(p.start)} – ${p.status === 'in_progress' || !p.end || p.end === 'present' ? 'Present' : shortMonthYear(p.end)}`;
+
 // "2028-05" -> "May 2028", with no Date object involved — `new Date("2028-05")` parses as
 // UTC midnight, and formatting that in a negative-UTC-offset timezone (e.g. Pacific) rolls
 // it back a day into the previous month, silently printing "April 2028" on a May grad date.
@@ -121,7 +144,7 @@ if (SELECTION) {
   // any tech-category job), `parttime_tech`, `parttime`. An entry may carry `only_if: tutoring` to
   // appear only for IT/Support or tutoring/teaching roles.
   const L = master.layouts ?? {};
-  const key = (track === 'internship' || isTechCategory) ? 'internship'
+  const key = BASE && L.base ? 'base' : (track === 'internship' || isTechCategory) ? 'internship'
     : (track === 'parttime' && isTechyPartTime) ? 'parttime_tech' : 'parttime';
   const layout = L[key];
   if (!layout) throw new Error(`master.yaml has no layouts.${key} — see resume/master.example.yaml`);
@@ -133,6 +156,9 @@ if (SELECTION) {
 
 function renderPicks(picks) {
   return picks.map(p => {
+    const owners = new Set(p.bulletIds.map(e => PROJECT_OF.get(typeof e === 'string' ? e : e?.id)).filter(Boolean));
+    owners.forEach(assertListable);
+    const dates = owners.size === 1 ? projectDates([...owners][0]) : p.dates;
     // A bulletIds entry is either "kt-1" or { id: "kt-2", variant: "devops" } — the object form
     // lets a JD-matched selection give each bullet its own phrasing (one global variantPreference
     // can't give kt-2 its devops wording while kt-1 keeps backend). The id is what the guardrail
@@ -152,7 +178,7 @@ function renderPicks(picks) {
       return `<li>${claim(id, esc(text))}</li>`;
     }).join('\n      ');
     return `  <div class="entry">
-    <div class="entry-head"><span>${esc(p.org)}</span><span>${esc(p.dates)}</span></div>
+    <div class="entry-head"><span>${esc(p.org)}</span><span>${esc(dates)}</span></div>
     <div class="entry-sub"><span>${esc(p.sub)}</span></div>
     <ul>\n      ${lis}\n    </ul>
   </div>`;
@@ -172,15 +198,26 @@ const educationHTML = `  <div class="entry">
     <div class="entry-sub"><span>${esc(edu.degree)}${edu.gpa && edu.gpa !== null ? ' · GPA ' + edu.gpa : ''}</span></div>
   </div>`;
 
-// ── Summary ──────────────────────────────────────────────────────────────────
-const summaryEntry = master.summary_variants.find(s => s.track === (isTechCategory || track === 'internship' ? 'internship' : 'parttime'));
+// ── Headline (replaces the summary paragraph — research rule: one line mirroring the target title) ──
+// A selection may name one (headlineId); otherwise a job gets `targeted` (filled with its cleaned
+// title) and the base résumé gets `base`. A named id that doesn't exist fails the build.
+// "Software Engineer Intern (Summer 2027)" → "Software Engineer Intern": term and year noise removed.
+const cleanTitle = t => String(t ?? '').replace(/\([^)]*\)/g, ' ').replace(/\b(summer|fall|spring|winter)\b\s*\d{4}\s*[:\-–]?/gi, ' ')
+  .replace(/\b20\d{2}\b/g, ' ').replace(/\s*[-–:,]\s*$/, '').replace(/^\s*[-–:,]\s*/, '').replace(/\s+/g, ' ').trim();
+const HEADLINES = master.headline_variants ?? [];
+const headlineId = SELECTION?.headlineId ?? (BASE ? 'base' : HEADLINES.some(h => h.id === 'targeted') ? 'targeted' : 'base');
+const headlineEntry = HEADLINES.find(h => h.id === headlineId);
+if (!headlineEntry) throw new Error(`headlineId "${headlineId}" not found in master.yaml headline_variants`);
+const headline = headlineEntry.text.replace('{job_title}', cleanTitle(job.title) || 'software');
 
 // ── Skills — facts, not claims (a listed tool/language, not an accomplishment) ──
+// `list: false` keeps a skill on record without putting it on a résumé (e.g. scaffold-level only).
+const listed = arr => (arr ?? []).filter(s => s.list !== false);
 const skillLines = [];
-if (master.skills.languages_programming.length)
-  skillLines.push(`<div class="skills-line"><b>Languages:</b> ${master.skills.languages_programming.map(s=>esc(s.name)).join(', ')}</div>`);
-if (master.skills.tools.length)
-  skillLines.push(`<div class="skills-line"><b>Tools:</b> ${master.skills.tools.map(s=>esc(s.name)).join(', ')}</div>`);
+if (listed(master.skills.languages_programming).length)
+  skillLines.push(`<div class="skills-line"><b>Languages:</b> ${listed(master.skills.languages_programming).map(s=>esc(s.name)).join(', ')}</div>`);
+if (listed(master.skills.tools).length)
+  skillLines.push(`<div class="skills-line"><b>Tools:</b> ${listed(master.skills.tools).map(s=>esc(s.name)).join(', ')}</div>`);
 if (master.skills.spoken_languages.length)
   // Show a qualifier for anything less than fluent — a plain, unqualified language name
   // on a résumé reads as fluent, and Chinese's real self-rating (elementary) shouldn't
@@ -199,13 +236,13 @@ let html = readFileSync(join(ROOT, 'resume', 'template.html'), 'utf8');
 html = html
   .replace(/{{NAME}}/g, esc(id_.name))
   .replace('{{CONTACT_LINE}}', contactParts.map(esc).join(' &nbsp;|&nbsp; '))
-  .replace('{{SUMMARY}}', esc(summaryEntry.text))
+  .replace('{{HEADLINE}}', esc(headline))
   .replace('{{EXPERIENCE_HTML}}', experienceHTML)
   .replace('{{PROJECTS_SECTION}}', projectsHTML)
   .replace('{{EDUCATION_HTML}}', educationHTML)
   .replace('{{SKILLS_HTML}}', skillLines.join('\n  '));
 
-const outDir = join(ROOT, 'applications', jobId);
+const outDir = outArg ?? join(ROOT, 'applications', jobId);
 mkdirSync(outDir, { recursive: true });
 const htmlPath = join(outDir, 'resume.html');
 const pdfPath = join(outDir, 'resume.pdf');
@@ -271,6 +308,12 @@ writeFileSync(join(outDir, 'trace.json'), JSON.stringify({
     gaps: SELECTION.gaps ?? [],
   } : {}),
 }, null, 2));
+
+if (BASE) {
+  console.log(`✓ built base résumé → ${pdfPath}`);
+  console.log(`  trace: ${TRACE.length} claim lines, all verified against master.yaml`);
+  process.exit(0);
+}
 
 // ── Cover letter — never invents a company-specific detail it doesn't have ────
 const hasRealJD = job.description && job.description.length > 40;

@@ -14,7 +14,7 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const tmp = mkdtempSync(join(tmpdir(), 'jobhunt-test-'));
 process.env.JOBHUNT_DB = join(tmp, 'jobs.db');
 const { open, upsert } = await import('../scripts/lib/db.mjs');
-const { loadProfileConfig } = await import('../scripts/lib/config.mjs');
+const { loadProfileConfig, loadMaster } = await import('../scripts/lib/config.mjs');
 
 const JOB = { id: 'test' + Date.now().toString(16), track: 'internship', title: 'Software Engineer Intern',
   company: 'Example Corp', location: 'San Diego, CA', url: 'https://example.com/job', category: 'Software' };
@@ -54,4 +54,33 @@ test('end to end: builds a résumé whose every line is traced to master.yaml', 
   // A cover letter with no real job description keeps its honest [TODO] and gets no PDF.
   assert.match(readFileSync(join(appDir, 'cover.md'), 'utf8'), /\[TODO/);
   assert.equal(existsSync(join(appDir, 'cover.pdf')), false);
+});
+
+// A real selection.json always lists picks (the renderer ignores one that doesn't); reuse the
+// master's default internship layout so these tests work for any candidate.
+const layoutPicks = () => { const L = loadMaster().layouts.internship;
+  return { experiencePicks: L.experience ?? [], projectPicks: L.projects ?? [] }; };
+
+test('guardrail: a selection naming a headline id that does not exist fails the build and writes no résumé', () => {
+  mkdirSync(appDir, { recursive: true });
+  rmSync(join(appDir, 'resume.pdf'), { force: true });
+  writeFileSync(join(appDir, 'selection.json'), JSON.stringify({ ...layoutPicks(), headlineId: 'INVENTED-HEADLINE' }));
+  const r = render();
+  assert.notEqual(r.status, 0, 'build must fail');
+  assert.match(r.stderr, /headlineId "INVENTED-HEADLINE" not found/);
+  assert.equal(existsSync(join(appDir, 'resume.pdf')), false, 'no résumé may be written');
+  rmSync(join(appDir, 'selection.json'));
+});
+
+test('a selection can choose a headline by id, overriding the default', { skip: !chrome && 'no Chrome' }, () => {
+  // The job is a tailored internship, so the default would be `targeted`; ask for `base` instead.
+  const pick = loadMaster().headline_variants.find(h => h.id === 'base');
+  assert.ok(pick, 'master.yaml needs a base headline');
+  mkdirSync(appDir, { recursive: true });
+  writeFileSync(join(appDir, 'selection.json'), JSON.stringify({ ...layoutPicks(), headlineId: 'base' }));
+  const r = render();
+  assert.equal(r.status, 0, r.stderr);
+  const html = readFileSync(join(appDir, 'resume.html'), 'utf8').replace(/&amp;/g, '&');
+  assert.ok(html.includes(`<p class="headline">${pick.text}</p>`));
+  rmSync(join(appDir, 'selection.json'));
 });

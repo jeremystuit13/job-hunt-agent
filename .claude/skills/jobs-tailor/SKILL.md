@@ -23,6 +23,8 @@ Status flow on the board: `new` → ★ `shortlisted` (starred) → `tailoring` 
      "experiencePicks": [{ "org": "...", "sub": "...", "dates": "...", "bulletIds": ["sm-2", {"id": "sm-1", "variant": "backend"}] }],
      "projectPicks":    [{ "org": "...", "sub": "...", "dates": "...", "bulletIds": ["kt-1", {"id": "kt-2", "variant": "devops"}] }],
      "variantPreference": "backend" | "data" | null,
+     "headlineId": "base" | "targeted" (optional),
+     "wanted_projects": ["pp-…"],
      "jd_matched_tags": ["..."],
      "rationale": "which JD line drove which pick",
      "gaps": ["what the JD asks for that the record does not support"],
@@ -30,14 +32,18 @@ Status flow on the board: `new` → ★ `shortlisted` (starred) → `tailoring` 
    }
    ```
    - A `bulletIds` entry is a plain id or `{id, variant}`; `variant: "default"` forces the base wording. Per-bullet variants beat the single `variantPreference`.
+   - Variant names follow the job family: `backend`, `data`, `devops`, `visualization`, `leadership` for tech roles; `swe` (software internships), `business` (ops/consulting/analyst), `support` (IT/help desk), `teaching` (tutoring/TA/campus), `guest_service` (retail/hospitality), `plain` (non-technical one-liner), `short`. Check which keys a bullet actually has before naming one.
+   - **Composite bullets** (`composed_of: [ids]`, e.g. `rugby-c1`, `sm-c1`) merge two verified bullets into one line for compact part-time layouts. Use a composite *instead of* its parts, never alongside them. `test/master.test.mjs` guards that a composite adds no number its parts lack.
+   - **Headline:** one line under the contact details. Omit `headlineId` and a job gets `targeted` ("…seeking a <cleaned JD title> role"); `base` is the generic line. An unknown id fails the build.
+   - **Projects are built before listed.** Pick a project only when `master.yaml` marks it `status: shipped` (or `in_progress`) with a `repo_url`; the renderer throws on anything else, and dates come from the project record. When the JD strongly matches an unbuilt idea in `resume/projects-pool.yaml`, record its id in `wanted_projects` — that count decides what gets built next; it never renders.
    - Keep it to **one page**: ~6 bullets across ~3 entries. Lead with what the JD asks for most. Drop the least relevant entry rather than squeezing.
    - Reuse the org/sub/dates strings already used in `scripts/render-resume.mjs` for consistency.
-   - See `applications/6115fe0ede19f349/selection.json` (DoorDash) and `applications/ca6831eac161b9bd/selection.json` (BAE) for worked examples — same category, different JDs, different résumés.
+   - See `applications/6115fe0ede19f349/selection.json` (DoorDash) and `applications/ca6831eac161b9bd/selection.json` (BAE) for the selection shape — same category, different JDs, different résumés. Both cite retired Kalshi bullets (`kt-*`), so they no longer re-render; copy their structure, not their picks.
 
    **When no existing variant captures what the JD emphasizes, add one to `master.yaml`** under the existing bullet — same facts, different emphasis or vocabulary, with a comment saying which JD prompted it. Never a new fact, number, technology, framework, or scope. If the JD wants something the record doesn't contain (a framework, SQL, testing, Agile), it goes in `gaps`, never into a variant. Re-run the hyphen-wrap check after editing YAML (a line ending in `data-` folds to "data- collection"):
    `python3 -c "import yaml,re;d=yaml.safe_load(open('resume/master.yaml'));import json;print(re.findall(r'\w- \w',json.dumps(d,default=str)))"` → must print `[]`.
 
-4. **Render.** `node scripts/render-resume.mjs <job-id>` → `applications/<job-id>/{resume.pdf, resume.html, trace.json, cover.md, answers.md, apply.url}`. It prints `selection: JD-matched` or `category fallback`. It **hard-fails** if any bullet id doesn't exist (fabrication guard) and if Chrome fails twice — on either failure, stop for that job and report it; don't upload anything. Confirm one page: `python3 -c "from pdfminer.high_level import extract_pages;print(len(list(extract_pages('applications/<id>/resume.pdf'))))"`. Over one page → trim the selection and re-render.
+4. **Render.** `node scripts/render-resume.mjs <job-id>` (the job-less base résumé: `--base --out <dir>`) → `applications/<job-id>/{resume.pdf, resume.html, trace.json, cover.md, answers.md, apply.url}`. It prints `selection: JD-matched` or `category fallback`. It **hard-fails** if any bullet id doesn't exist (fabrication guard) and if Chrome fails twice — on either failure, stop for that job and report it; don't upload anything. Confirm one page: `python3 -c "from pdfminer.high_level import extract_pages;print(len(list(extract_pages('applications/<id>/resume.pdf'))))"`. Over one page → trim the selection and re-render.
 
 5. **Publish the application kit and mark ready immediately — no review pause.** (Board URL from `board/artifact.url`.)
    - Artifact `upload_asset` `resume.pdf` → `resume_asset_id`. If `cover.pdf` exists, upload it too → `cover_asset_id` (it only exists when the letter has no `[TODO]`; otherwise `null`).

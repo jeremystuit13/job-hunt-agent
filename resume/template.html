@@ -14,14 +14,14 @@
     font-size: 10.3pt; line-height: 1.32; color: #111; margin: 0;
   }
   h1 { font-size: 17pt; margin: 0 0 2pt; font-weight: 700; letter-spacing: .2pt; }
-  .contact { font-size: 9pt; color: #333; margin-bottom: 10pt; }
+  .contact { font-size: 9pt; color: #333; margin-bottom: 3pt; }
   .contact a { color: #333; text-decoration: none; }
   h2 {
     font-size: 10.5pt; text-transform: uppercase; letter-spacing: .6pt;
     border-bottom: 1pt solid #111; padding-bottom: 1pt; margin: 10pt 0 5pt;
     font-weight: 700;
   }
-  .summary { margin: 0 0 8pt; }
+  .headline { margin: 0 0 6pt; font-weight: 700; }
   .entry { margin-bottom: 6pt; }
   .entry-head { display: flex; justify-content: space-between; font-weight: 700; }
   .entry-sub { display: flex; justify-content: space-between; font-style: italic; color: #333; font-size: 9.5pt; }
@@ -32,19 +32,20 @@
 </style>
 </head>
 <body>
+  <!-- Order per docs/research/resume-best-practices.md (rules 7, 9): a one-line headline that mirrors
+       the target title instead of a summary paragraph, then Education first (student), Experience,
+       Projects, Skills last. Contact details are body text, never a page header. -->
   <h1>{{NAME}}</h1>
   <div class="contact">{{CONTACT_LINE}}</div>
+  <p class="headline">{{HEADLINE}}</p>
 
-  <h2>Summary</h2>
-  <p class="summary">{{SUMMARY}}</p>
+  <h2>Education</h2>
+  {{EDUCATION_HTML}}
 
   <h2>Experience</h2>
   {{EXPERIENCE_HTML}}
 
   {{PROJECTS_SECTION}}
-
-  <h2>Education</h2>
-  {{EDUCATION_HTML}}
 
   <h2>Skills</h2>
   {{SKILLS_HTML}}

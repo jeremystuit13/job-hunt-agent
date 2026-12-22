@@ -112,6 +112,8 @@ experience:
 projects:
   - id: proj-tracker
     name: Campus Shuttle Tracker
+    status: shipped                       # only shipped / in_progress projects with a repo_url render
+    repo_url: github.com/alex-rivera-example/shuttle-tracker
     role: Sole author
     start: 2025-11
     end: present
@@ -129,6 +131,12 @@ projects:
         variants:
           backend: "Owned CI/CD for the service: GitHub Actions running 40 pytest tests on every push, with automated deploys to a cloud VM"
         tags: [github-actions, ci-cd, testing, pytest, devops, linux]
+      # Composite: one line built from pt-1 + pt-2 for compact layouts. It may not say anything its
+      # parts don't — test/master.test.mjs checks the parts exist and every number comes from them.
+      - id: pt-c1
+        composed_of: [pt-1, pt-2]
+        text: "Built a FastAPI service that predicts shuttle arrivals for 12 stops from a GPS feed polled every 30 seconds, with 40 pytest tests in GitHub Actions CI"
+        tags: [python, fastapi, real-time, github-actions, ci-cd, testing]
 
 skills:
   languages_programming:
@@ -149,10 +157,20 @@ skills:
 
 certifications: []
 
+# One line under the contact details, in place of a summary paragraph (research rule: mirror the target
+# title, never claim a held title). {job_title} is filled with the job's cleaned title when tailoring.
+headline_variants:
+  - id: base
+    text: "Computer Science Student · Software & Data"
+  - id: targeted
+    text: "Computer Science student seeking a {job_title} role"
+
 summary_variants:
-  - track: internship
+  - id: sum-swe
+    track: internship
     text: "Computer Science student at San Diego State University (graduating May 2028) who builds and ships backend and data tools: a real-time FastAPI service with CI/CD, research data pipelines, and IT automation."
-  - track: parttime
+  - id: sum-general
+    track: parttime
     text: "Reliable SDSU Computer Science student with campus IT, tutoring, and customer-service experience, available evenings and weekends."
 
 # Default one-page layouts, used when a job has no JD-matched selection.json.

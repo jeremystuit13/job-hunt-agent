@@ -5,6 +5,7 @@
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { open as openDb } from './lib/db.mjs';
+import { safeGet, stripTags } from './lib/fetch-safe.mjs';
 import { isStaleAd, STALE_AD_DAYS } from './lib/derive.mjs';
 
 const ROOT = new URL('..', import.meta.url).pathname;
@@ -22,17 +23,19 @@ const jobs = db.prepare(`select id, track, title, company, url, sources, posted_
   where closed_at is null and status != 'gated' and url is not null order by score desc`).all().slice(0, LIMIT);
 
 const withTimeout = (p, ms) => Promise.race([p, new Promise((_, r) => setTimeout(() => r(new Error('timeout')), ms))]);
-async function get(url, opts = {}) {
-  const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), TIMEOUT_MS);
-  try { return await fetch(url, { redirect: 'follow', signal: ctl.signal, headers: { 'user-agent': UA, accept: 'text/html,application/json' }, ...opts }); }
-  finally { clearTimeout(t); }
+// Every fetch goes through safeGet: public http(s) hosts only, each redirect re-checked, one deadline
+// for headers and body, at most 1 MB read. `ok`/`json()` keep the call sites below unchanged.
+// Pages are capped at 1 MB; whole-board JSON APIs (Ashby lists every posting) can be far larger.
+async function get(url, { headers, maxBytes = 1_000_000 } = {}) {
+  const r = await safeGet(url, { headers: headers ?? { 'user-agent': UA, accept: 'text/html,application/json' }, timeoutMs: TIMEOUT_MS, maxBytes });
+  return { ...r, ok: r.status >= 200 && r.status < 300, json: async () => JSON.parse(r.text) };
 }
 
 // ATS-specific checks are exact; the generic page check is a heuristic.
 const ashbyBoards = new Map();
 async function ashbyLive(org, id) {
   if (!ashbyBoards.has(org)) ashbyBoards.set(org, (async () => {
-    const r = await get(`https://api.ashbyhq.com/posting-api/job-board/${org}`);
+    const r = await get(`https://api.ashbyhq.com/posting-api/job-board/${org}`, { maxBytes: 50_000_000 });
     if (!r.ok) return null;
     return new Set(((await r.json()).jobs ?? []).map(j => j.id));
   })());
@@ -78,7 +81,7 @@ async function check(job) {
   const final = r.url;
   // Greenhouse sends closed postings back to the board root with ?error=true.
   if (/greenhouse\.io/.test(final) && /[?&]error=true/.test(final)) return { state: 'expired', why: 'greenhouse error redirect' };
-  const body = (await r.text()).replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+  const body = stripTags(r.text).replace(/\s+/g, ' ');
   const m = body.match(CLOSED);
   if (m) return { state: 'expired', why: `page says "${m[0]}"` };
   return { state: 'live', why: `http ${r.status}` };

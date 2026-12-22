@@ -87,10 +87,17 @@ const wdir = join(ROOT, 'data', 'board-writes');
 rmSync(wdir, { recursive: true, force: true });
 mkdirSync(join(wdir, 'new'), { recursive: true });
 mkdirSync(join(wdir, 'refresh'), { recursive: true });
+// Writes to an existing board doc must be pinned to the version last read (the db refuses
+// unpinned writes and rejects stale ones). Versions appear only in the read_db listing, not in
+// the saved files, so the session records the ones it needs in data/board-versions.json
+// ({doc_id: version}); a missing or wrong version just fails that batch with the current one named.
+const versionsFile = join(ROOT, 'data', 'board-versions.json');
+const versions = existsSync(versionsFile) ? JSON.parse(readFileSync(versionsFile, 'utf8')) : {};
+const pin = id => (versions[id] ? { if_version: versions[id] } : {});
 const entry = (op, kind, d, body) => {
   const file_path = join(wdir, kind, d.id + '.json');
   writeFileSync(file_path, JSON.stringify(body));
-  return { op, collection: 'jobs', doc_id: d.id, file_path };
+  return { op, collection: 'jobs', doc_id: d.id, file_path, ...(op === 'set' ? {} : pin(d.id)) };
 };
 out('board-new.json', fresh.map(d => entry('set', 'new', d, d)));
 // Board docs that fell out of the slice are removed — but ONLY if still untouched
@@ -101,7 +108,7 @@ const stale = [...onBoard].filter(id => {
   try { const d = JSON.parse(readFileSync(join(pullDir, id + '.json'), 'utf8')); return (d.data ?? d).status === 'new'; }
   catch { return false; }
 });
-out('board-remove.json', stale.map(id => ({ op: 'delete', collection: 'jobs', doc_id: id })));
+out('board-remove.json', stale.map(id => ({ op: 'delete', collection: 'jobs', doc_id: id, ...pin(id) })));
 out('board-refresh.json', refresh.map(d => entry('update', 'refresh', d, scoreOnly(d))));
 
 console.log(`slice: ${slice.length} docs  (${slice.filter(d=>d.track==='internship').length} internship, ${slice.filter(d=>d.track==='parttime').length} part-time)`);

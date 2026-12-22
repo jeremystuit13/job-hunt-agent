@@ -19,3 +19,4 @@ app/
 .DS_Store
 board/dist/
 resume-versions/
+resume/projects-pool.yaml

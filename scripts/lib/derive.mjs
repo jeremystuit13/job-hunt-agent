@@ -93,3 +93,12 @@ export function locationTier(job) {
   if (job.remote && best === 'us') best = 'remote';
   return best;
 }
+
+// Aggregator ads (Adzuna, Google for Jobs) stay in their feeds and keep their pages up long after the
+// employer has hired, so an ad older than ~6 months with no employer-side source is treated as stale.
+export const STALE_AD_DAYS = 182;
+export function isStaleAd(job, now = Date.now()) {
+  const sources = typeof job.sources === 'string' ? job.sources : JSON.stringify(job.sources ?? []);
+  if (/simplify|boards/.test(sources) || !job.posted_at) return false;
+  return now - Date.parse(job.posted_at) > STALE_AD_DAYS * 864e5;
+}

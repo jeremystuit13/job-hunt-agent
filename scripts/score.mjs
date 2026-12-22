@@ -17,7 +17,7 @@
 import { join } from 'node:path';
 import { open, ROOT, normLocation } from './lib/db.mjs';
 import { CATEGORY_AFFINITY } from './lib/util.mjs';
-import { hourlyPay, milesFromHome, locationTier, SCHOOL_RE } from './lib/derive.mjs';
+import { hourlyPay, milesFromHome, locationTier, SCHOOL_RE, isStaleAd, STALE_AD_DAYS } from './lib/derive.mjs';
 import { loadMaster, loadProfileConfig } from './lib/config.mjs';
 
 const profile = loadProfileConfig();
@@ -217,6 +217,10 @@ function scoreParttime(job) {
 
 // ── Run ───────────────────────────────────────────────────────────────────────
 const rows = db.prepare('SELECT * FROM jobs WHERE closed_at IS NULL').all();
+// Links check-live.mjs found dead stay gated even if a source keeps listing them (a re-listing
+// reopens the row, so the gate — not closed_at — is what keeps them off the board).
+db.exec(`CREATE TABLE IF NOT EXISTS dead_links (id TEXT PRIMARY KEY, why TEXT, checked_at TEXT)`);
+const deadLinks = new Map(db.prepare('SELECT id, why FROM dead_links').all().map(r => [r.id, r.why]));
 let scored = 0, gated = 0;
 const upd = db.prepare(`UPDATE jobs SET score=?, subscores=?, rationale=?, gap=?, status=?
   WHERE id=? AND status IN ('new','gated')`);
@@ -234,6 +238,12 @@ for (const job of rows) {
     updNumbersOnly.run(r.score, JSON.stringify(r.subscores), r.rationale, r.gap, job.id);
     scored++;
     continue;
+  }
+  const expired = deadLinks.has(job.id) ? `Posting closed (${deadLinks.get(job.id)}).`
+    : isStaleAd(job) ? `Stale ad — posted ${job.posted_at.slice(0, 10)}, over ${STALE_AD_DAYS} days ago.` : null;
+  if (expired) {
+    upd.run(null, JSON.stringify({ gated: 'expired' }), expired, null, 'gated', job.id);
+    gated++; continue;
   }
   if (job.track === 'parttime') {
     const gateReason = gateParttime(job);
@@ -256,7 +266,7 @@ for (const job of rows) {
     scored++;
   }
 }
-console.log(`scored ${scored} jobs, gated out ${gated} (part-time commute/pay/type gates + internships outside the US)`);
+console.log(`scored ${scored} jobs, gated out ${gated} (expired/stale postings, part-time commute/pay/type gates, internships outside the US)`);
 
 for (const track of ['internship', 'parttime']) {
   const top = db.prepare(`SELECT title, company, location, score, rationale FROM jobs

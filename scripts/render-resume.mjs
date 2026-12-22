@@ -208,7 +208,7 @@ const HEADLINES = master.headline_variants ?? [];
 const headlineId = SELECTION?.headlineId ?? (BASE ? 'base' : HEADLINES.some(h => h.id === 'targeted') ? 'targeted' : 'base');
 const headlineEntry = HEADLINES.find(h => h.id === headlineId);
 if (!headlineEntry) throw new Error(`headlineId "${headlineId}" not found in master.yaml headline_variants`);
-const headline = headlineEntry.text.replace('{job_title}', cleanTitle(job.title) || 'software');
+const headline = headlineEntry.text.replace('{job_title}', () => cleanTitle(job.title) || 'software');
 
 // ── Skills — facts, not claims (a listed tool/language, not an accomplishment) ──
 // `list: false` keeps a skill on record without putting it on a résumé (e.g. scaffold-level only).
@@ -232,15 +232,19 @@ const contactParts = [id_.phone, id_.email, id_.location, id_.linkedin, id_.gith
 verifyTrace(); // guardrail: throws before any file is written if a claim is untraceable
 
 // ── Assemble HTML ─────────────────────────────────────────────────────────────
-let html = readFileSync(join(ROOT, 'resume', 'template.html'), 'utf8');
-html = html
-  .replace(/{{NAME}}/g, esc(id_.name))
-  .replace('{{CONTACT_LINE}}', contactParts.map(esc).join(' &nbsp;|&nbsp; '))
-  .replace('{{HEADLINE}}', esc(headline))
-  .replace('{{EXPERIENCE_HTML}}', experienceHTML)
-  .replace('{{PROJECTS_SECTION}}', projectsHTML)
-  .replace('{{EDUCATION_HTML}}', educationHTML)
-  .replace('{{SKILLS_HTML}}', skillLines.join('\n  '));
+// One pass with a function replacer: inserted text (job titles, bullets) is never rescanned for
+// {{…}} and "$&"-style replacement patterns in it stay literal.
+const SLOTS = {
+  NAME: esc(id_.name),
+  CONTACT_LINE: contactParts.map(esc).join(' &nbsp;|&nbsp; '),
+  HEADLINE: esc(headline),
+  EXPERIENCE_HTML: experienceHTML,
+  PROJECTS_SECTION: projectsHTML,
+  EDUCATION_HTML: educationHTML,
+  SKILLS_HTML: skillLines.join('\n  '),
+};
+const html = readFileSync(join(ROOT, 'resume', 'template.html'), 'utf8')
+  .replace(/{{(\w+)}}/g, (m, k) => (k in SLOTS ? SLOTS[k] : m));
 
 const outDir = outArg ?? join(ROOT, 'applications', jobId);
 mkdirSync(outDir, { recursive: true });

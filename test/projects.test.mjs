@@ -97,3 +97,15 @@ test('skills marked list: false (e.g. scaffold-level only) never appear on a ré
   assert.equal(r.status, 0, r.stderr);
   assert.doesNotMatch(readFileSync(join(out, 'resume.html'), 'utf8'), /Cobolish/);
 });
+
+test('a job title containing replacement patterns ($&, $1) renders literally', { skip: !chrome && 'no Chrome' }, () => {
+  const { open: openDb, upsert: up } = { open, upsert };
+  const id = 'dollar' + Date.now().toString(16);
+  up(openDb(), { ...JOB, id, title: 'Data $& Analytics $1 Intern' }, 'test');
+  const r = run(id);
+  try {
+    assert.equal(r.status, 0, r.stderr);
+    const html = readFileSync(join(ROOT, 'applications', id, 'resume.html'), 'utf8');
+    assert.match(html, /Data \$&amp; Analytics \$1 Intern/);
+  } finally { rmSync(join(ROOT, 'applications', id), { recursive: true, force: true }); }
+});
